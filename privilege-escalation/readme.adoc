@@ -28,7 +28,7 @@ When a pod is created, the OpenShift built-in admission controller evaluates the
 * If a matching SCC is found, the controller mutates the pod's spec and annotates it with `openshift.io/scc: <scc-name>` before admitting it.
 * If no match exists, the pod creation is rejected.
 
-image:./scc-admission-flow.jpeg[SCC Admission]
+image:./scc-admission-flow.png[SCC Admission]
 
 [IMPORTANT]
 ====
