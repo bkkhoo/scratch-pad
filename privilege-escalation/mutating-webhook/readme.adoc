@@ -1,0 +1,245 @@
+:icons: font
+ifdef::env-github[]
+:tip-caption: :bulb:
+:note-caption: :information_source:
+:important-caption: :heavy_exclamation_mark:
+:caution-caption: :fire:
+:warning-caption: :warning:
+endif::[]
+
+= Mutating Admission Webhook
+
+A Kubernetes Mutating Admission Webhook is a type of admission controller that intercepts API requests to create or update resources and modifies the objects before they are persisted to the cluster's etcd storage.
+
+== Mutating securityContext.allowPrivilegeEscalation to false
+
+The Python script link:./docker/mutating-webhook.py[mutating-webhook.py] sets `securityContext.allowPrivilegeEscalation=false` for all `containers` and `initContainers` of the following workload resources:
+
+* `Deployment`
+* `StatefulSet`
+* `DaemonSet`
+* `Job`
+* `CronJob`
+
+The script also supports the `bypass-control/allow-privilege-escalation: "true"` annotation, which allows a workload resource to bypass the mutation.
+
+[IMPORTANT]
+====
+Mutating admission webhook frequently cause ArgoCD applications to report false OutOfSync status because they modify resources after ArgoCD applies them but before it compares the live state to the Git manifest.
+
+Use strategies such as `ServerSideDiff` or `ignoreDifferences` to resolve the issue.
+====
+
+== Configuration and Usage Details
+
+=== Supported Environment Variables
+
+* `WEBHOOK_PORT`: HTTPS listening port; default: `8443`.
+* `TLS_CERT_FILE`: Path to the TLS certificate file; default: `/run/secrets/mutation-webhook/tls.crt`.
+* `TLS_KEY_FILE`: Path to the TLS private key file; default: `/run/secrets/mutation-webhook/tls.key`.
+* `LOG_LEVEL`: Logging level (`DEBUG` or `INFO`); default: `INFO`.
+* `BYPASS_ANNOTATION`: Annotation to bypass mutation; default: `bypass-control/allow-privilege-escalation`.
+
+=== Available Endpoints
+
+* `GET /healthz`: The lightweight endpoint for `livenessProbe` and `readinessProbe`.
+* `POST /mutate`: The mutation endpoint; configure the `MutatingWebhookConfiguration` `clientConfig.service.path` to point to `/mutate`.
+
+=== Mutation Behavior
+
+Checks the `bypass-control/allow-privilege-escalation` annotation of the workload or the workload's pod template:
+
+* If the annotation is set to `"true"` -> bypass the mutation.
+* If the annotation is **not defined** or is **not** `"true"` -> mutate the `securityContext.allowPrivilegeEscalation` setting of **all** `containers` and `initContainers` to `false`.
+
+== Build the Container Image
+
+[source,bash]
+----
+podman build --tag quay.io/bkhoo/allow-privilege-escalation-mutating-webhook:1.1 docker/
+
+podman push quay.io/bkhoo/allow-privilege-escalation-mutating-webhook:1.1
+----
+
+== Deploy the Mutating Admission Webhook Server
+
+[source,bash]
+----
+helm template helm-chart | oc apply --filename -
+----
+
+== Example AdmissionReview Request and Response
+
+=== AdmissionReview Request
+
+[source,json]
+----
+{
+  "kind": "AdmissionReview",
+  "apiVersion": "admission.k8s.io/v1",
+  "request": {
+    "uid": "421b851b-126b-408f-9fee-8991f49909cc",
+    "kind": {
+      "group": "apps",
+      "version": "v1",
+      "kind": "Deployment"
+    },
+    "resource": {
+      "group": "apps",
+      "version": "v1",
+      "resource": "deployments"
+    },
+    "requestKind": {
+      "group": "apps",
+      "version": "v1",
+      "kind": "Deployment"
+    },
+    "requestResource": {
+      "group": "apps",
+      "version": "v1",
+      "resource": "deployments"
+    },
+    "name": "privilege-escalation",
+    "namespace": "prod-bkhoo",
+    "operation": "CREATE",
+    "userInfo": {
+      "username": "admin",
+      "uid": "ca93bfe7-0254-4a7d-931e-b017a2647a31",
+      "groups": [
+        "cluster-admins",
+        "system:authenticated:oauth",
+        "system:authenticated"
+      ],
+      "extra": {
+        "scopes.authorization.openshift.io": [
+          "user:full"
+        ]
+      }
+    },
+    "object": {
+      "kind": "Deployment",
+      "apiVersion": "apps/v1",
+      "metadata": {
+        "name": "privilege-escalation",
+        "namespace": "prod-bkhoo",
+        "creationTimestamp": null
+      },
+      "spec": {
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "privilege-escalation"
+          }
+        },
+        "template": {
+          "metadata": {
+            "name": "privilege-escalation",
+            "creationTimestamp": null,
+            "labels": {
+              "app": "privilege-escalation"
+            }
+          },
+          "spec": {
+            "initContainers": [
+              {
+                "name": "init-container",
+                "image": "quay.io/bkhoo/privilege-escalation:1.1",
+                "command": [
+                  "/bin/sh",
+                  "-c",
+                  "sleep 5"
+                ],
+                "resources": {},
+                "terminationMessagePath": "/dev/termination-log",
+                "terminationMessagePolicy": "File",
+                "imagePullPolicy": "Always"
+              }
+            ],
+            "containers": [
+              {
+                "name": "container-1",
+                "image": "quay.io/bkhoo/privilege-escalation:1.1",
+                "command": [
+                  "/bin/sh",
+                  "-c",
+                  "sleep infinity"
+                ],
+                "resources": {},
+                "terminationMessagePath": "/dev/termination-log",
+                "terminationMessagePolicy": "File",
+                "imagePullPolicy": "Always",
+                "securityContext": {
+                  "allowPrivilegeEscalation": true
+                }
+              }
+            ],
+            "restartPolicy": "Always",
+            "terminationGracePeriodSeconds": 30,
+            "dnsPolicy": "ClusterFirst",
+            "serviceAccountName": "privilege-escalation",
+            "serviceAccount": "privilege-escalation",
+            "automountServiceAccountToken": false,
+            "securityContext": {},
+            "schedulerName": "default-scheduler"
+          }
+        },
+        "strategy": {
+          "type": "Recreate"
+        },
+        "revisionHistoryLimit": 10,
+        "progressDeadlineSeconds": 600
+      },
+      "status": {}
+    },
+    "oldObject": null,
+    "dryRun": false,
+    "options": {
+      "kind": "CreateOptions",
+      "apiVersion": "meta.k8s.io/v1"
+    }
+  }
+}
+----
+
+=== AdmissionReview Response
+
+[source,json]
+----
+{
+  "apiVersion": "admission.k8s.io/v1",
+  "kind": "AdmissionReview",
+  "response": {
+    "uid": "421b851b-126b-408f-9fee-8991f49909cc",
+    "allowed": true,
+    "patchType": "JSONPatch",
+    "patch": "W3sib3AiOiAicmVwbGFjZSIsICJwYXRoIjogIi9zcGVjL3RlbXBsYXRlL3NwZWMvY29udGFpbmVycy8wL3NlY3VyaXR5Q29udGV4dC9hbGxvd1ByaXZpbGVnZUVzY2FsYXRpb24iLCAidmFsdWUiOiBmYWxzZX0sIHsib3AiOiAiYWRkIiwgInBhdGgiOiAiL3NwZWMvdGVtcGxhdGUvc3BlYy9pbml0Q29udGFpbmVycy8wL3NlY3VyaXR5Q29udGV4dCIsICJ2YWx1ZSI6IHsiYWxsb3dQcml2aWxlZ2VFc2NhbGF0aW9uIjogZmFsc2V9fV0="
+  }
+}
+----
+
+The base64 `patch` payload is an RFC 6902 JSON array of operations to mutate the resources:
+
+[source,json]
+----
+
+[
+  {
+    "op": "replace",
+    "path": "/spec/template/spec/containers/0/securityContext/allowPrivilegeEscalation",
+    "value": false
+  },
+  {
+    "op": "add",
+    "path": "/spec/template/spec/initContainers/0/securityContext",
+    "value": {
+      "allowPrivilegeEscalation": false
+    }
+  }
+]
+----
+
+== References
+
+* https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/
+* https://kubernetes.io/docs/reference/kubernetes-api/admissionregistration/mutating-webhook-configuration-v1/
+* https://xphyr.net/post/mutating_webhook/

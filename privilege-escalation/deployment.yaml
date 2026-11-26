@@ -1,0 +1,136 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: privilege-escalation
+spec: {}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: privilege-escalation
+  namespace: privilege-escalation
+---
+apiVersion: security.openshift.io/v1
+kind: SecurityContextConstraints
+metadata:
+  name: privilege-escalation
+allowHostDirVolumePlugin: false
+allowHostIPC: false
+allowHostNetwork: false
+allowHostPID: false
+allowHostPorts: false
+allowPrivilegeEscalation: true
+allowPrivilegedContainer: false
+readOnlyRootFilesystem: true
+allowedCapabilities:
+  - NET_BIND_SERVICE
+requiredDropCapabilities:
+  - ALL
+defaultAddCapabilities: null
+runAsUser:
+  type: MustRunAsRange
+supplementalGroups:
+  type: RunAsAny
+fsGroup:
+  type: MustRunAs
+users: []
+groups: []
+priority: null
+seLinuxContext:
+  type: MustRunAs
+seccompProfiles:
+  - runtime/default
+userNamespaceLevel: AllowHostLevel
+volumes:
+  - configMap
+  - csi
+  - downwardAPI
+  - emptyDir
+  - ephemeral
+  - image
+  - persistentVolumeClaim
+  - projected
+  - secret
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: privilege-escalation
+  namespace: privilege-escalation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:privilege-escalation
+subjects:
+  - kind: ServiceAccount
+    name: privilege-escalation
+    namespace: privilege-escalation
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: privilege-escalation
+  namespace: privilege-escalation
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  selector:
+    matchLabels:
+      app: privilege-escalation
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      name: privilege-escalation
+      labels:
+        app: privilege-escalation
+    spec:
+      serviceAccountName: privilege-escalation
+      automountServiceAccountToken: false
+      containers:
+        - name: allow-privilege-escalation
+          image: quay.io/bkhoo/privilege-escalation-demo:1.1
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: true
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          command:
+            - "/bin/sh"
+            - "-c"
+          args:
+            - |
+              handle_sigterm() {
+                exit 0
+              }
+              trap handle_sigterm SIGTERM
+              sleep infinity &
+              CHILD_PID=$!
+              wait "$CHILD_PID"
+        - name: disallow-privilege-escalation
+          image: quay.io/bkhoo/privilege-escalation:1.1
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - |
+              handle_sigterm() {
+                exit 0
+              }
+              trap handle_sigterm SIGTERM
+              sleep infinity &
+              CHILD_PID=$!
+              wait "$CHILD_PID"
+...

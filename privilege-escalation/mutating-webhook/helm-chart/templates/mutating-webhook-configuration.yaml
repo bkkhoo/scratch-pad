@@ -1,0 +1,61 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: allow-privilege-escalation-mutating-webhook
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"   # inject service ca bundle
+webhooks:
+  - name: mutating-webhook.{{ .Values.namespace }}.svc
+    admissionReviewVersions:
+      - v1
+    sideEffects: None
+    timeoutSeconds: 5
+    failurePolicy: Ignore     # fail-open
+    namespaceSelector:
+      matchExpressions:
+        # exclude all OpenShift/Kubernetes platform namespaces (labeled with run-level 0 or 1)
+        - key: openshift.io/run-level
+          operator: DoesNotExist
+        # exclude the webhook's own namespace and any explicitly opted-out projects
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - {{ .Values.namespace }}
+            - kube-system
+            - openshift
+            - default
+    matchConditions:
+      - name: "include-namespaces-matching-regex"
+        expression: 'request.namespace.matches("{{ .Values.namespaceInclusionRegex }}")'
+    rules:
+      - apiGroups:
+          - apps
+        apiVersions:
+          - v1
+        resources:
+          - deployments
+          - statefulsets
+          - daemonsets
+        operations:
+          - CREATE
+          - UPDATE
+        scope: Namespaced
+      - apiGroups:
+          - batch
+        apiVersions:
+          - v1
+        resources:
+          - jobs
+          - cronjobs
+        operations:
+          - CREATE
+          - UPDATE
+        scope: Namespaced
+    clientConfig:
+      service:
+        name: mutating-webhook
+        namespace: {{ .Values.namespace }}
+        path: /mutate
+        port: {{ .Values.webhookPort }}
+...

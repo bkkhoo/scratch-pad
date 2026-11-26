@@ -1,0 +1,99 @@
+:icons: font
+ifdef::env-github[]
+:tip-caption: :bulb:
+:note-caption: :information_source:
+:important-caption: :heavy_exclamation_mark:
+:caution-caption: :fire:
+:warning-caption: :warning:
+endif::[]
+= Mutating Admission Webhook - allowPrivilegeEscalation
+
+This Helm chart deploys mutating webhook server which sets the `securityContext.allowPrivilegeEscalation` setting of `containers` and `initContainers` to `false` for the following workload resources: `Deployment`, `StatefulSet`, `DaemonSet`, `Job`, and `CronJob`.
+
+[IMPORTANT]
+====
+Mutating admission webhook frequently cause ArgoCD applications to report false OutOfSync status because they modify resources after ArgoCD applies them but before it compares the live state to the Git manifest.
+
+Use strategies such as `ServerSideDiff` or `ignoreDifferences` to resolve the issue.
+====
+
+== Installing the Chart
+
+To install the chart:
+
+[source,bash]
+----
+helm template helm-chart | oc apply --filename -
+----
+
+== Uninstalling the Chart
+
+To uninstall/delete the chart deployment:
+
+[source,bash]
+----
+helm template helm-chart | oc delete --filename -
+----
+
+== Configuration
+
+The following table lists the configurable parameters/values of this Helm chart and their default values.
+
+[cols="2,1,4", options="header"]
+|===
+| Parameter
+| Default
+| Description
+
+| namespace
+| allow-privilege-escalation
+| Namespace to deploy the mutating admission webhook server.
+
+| webhookPort
+| 8443
+| Mutating admission webhook server HTTPS listening port.
+
+| tlsCertFile
+| /run/secrets/mutating-webhook/tls.crt
+| Path to the TLS certificate file.
+
+| tlsKeyFile
+| /run/secrets/mutating-webhook/tls.key
+| Path to the TLS private key file.
+
+| logLevel
+| INFO
+| Logging level: INFO or DEBUG.
+
+| bypassAnnotation
+| bypass-control/allow-privilege-escalation
+| Annotation to bypass mutation.
+
+| namespaceInclusionRegex
+| -[0-9]{4,6}$
+| Regex for namespaces to include in the mutation.
+
+| resources.requests.cpu
+| 100m
+| The minimum memory resource the mutating admission webhook pod needs to run.
+
+| resources.requests.memory
+| 128Mi
+| The minimum memory resource the mutating admission webhook pod needs to run.
+
+| resources.limits.cpu
+| 500m
+| The maximum CPU resource the mutating admission webhook pod is allowed to consume; exceeding this limit results in throttling.
+
+| resources.limits.memory
+| 512Mi
+| The maximum memory resource the mutating admission webhook pod is allowed to consume; exceeding this limit results in an Out-Of-Memory (OOM) kill, terminating the container.
+
+| webhookImage.name
+| quay.io/bkhoo/allow-privilege-escalation-mutating-webhook
+| The container image name of the mutating admission webhook server.
+
+| webhookImage.tag
+| 1.1
+| The container image tag of the mutating admission webhook server.
+|===

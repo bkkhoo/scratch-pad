@@ -1,0 +1,20 @@
+---
+namespace: allow-privilege-escalation-mutation
+webhookPort: 8443
+tlsCertFile: /run/secrets/mutating-webhook/tls.crt
+tlsKeyFile: /run/secrets/mutating-webhook/tls.key
+logLevel: INFO
+bypassAnnotation: bypass-control/allow-privilege-escalation
+# namespaceInclusionRegex: "^(prod|staging)-.*$"
+namespaceInclusionRegex: "-[0-9]{4,6}$"
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+webhookImage:
+  name: quay.io/bkhoo/allow-privilege-escalation-mutating-webhook
+  tag: "1.1"
+...

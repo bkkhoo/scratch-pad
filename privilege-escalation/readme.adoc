@@ -1,0 +1,254 @@
+:icons: font
+ifdef::env-github[]
+:tip-caption: :bulb:
+:note-caption: :information_source:
+:important-caption: :heavy_exclamation_mark:
+:caution-caption: :fire:
+:warning-caption: :warning:
+endif::[]
+= Privilege Escalation
+:sectnums:
+:toc:
+
+== Privilege Escalation on Linux and Kubernetes
+
+Privilege escalation on Linux is categorized into two primary types based on the direction of access gain:
+
+* **Vertical privilege escalation** involves moving from a lower-privilege account to a higher-privilege one, such as gaining administrative or `root` access from a standard user account.
+* **Horizontal privilege escalation** involves gaining access to another user account with the same or similar privilege level, often to access sensitive data or move laterally within a network.
+
+Privilege escalation in Kubernetes occurs when an attacker gains unauthorized access to higher levels of privilege within a cluster, typically through misconfigurations, vulnerabilities, or abuse of over-permissive RBAC policies.
+
+== OpenShift Security Context Constraints
+
+Security Context Constraints (SCCs) are OpenShift's cluster-level security policies that control the permissions available to pods and the conditions under which they can run.
+
+When a pod is created, the OpenShift built-in admission controller evaluates the pod's spec against the set of SCCs available to the pod's ServiceAccount and the requesting user. It orders candidate SCCs by priority, restrictiveness, and alphabetically (in that order), then selects the most appropriate SCC that satisfies both the pod's spec and the available constraints:
+
+* If a matching SCC is found, the controller mutates the pod's spec and annotates it with `openshift.io/scc: <scc-name>` before admitting it.
+* If no match exists, the pod creation is rejected.
+
+image:./scc-admission-flow.jpeg[SCC Admission]
+
+[IMPORTANT]
+====
+The controller only mutates the pod; the mutations applied by the controller are never written back to the pod template in the workload (Deployment, StatefulSet, DaemonSet, etc).
+
+Because the workload spec is not modified, tools that compare the running pod against the declared manifest may report a discrepancy between the pod's actual spec and the one defined in the workload template.
+====
+
+=== Evolution of restricted SCC
+
+OpenShift has introduced three generations of its default `restricted` SCC: `restricted`, `restricted-v2`, and `restricted-v3`.
+
+[cols="1,1,1,1", options="header"]
+|===
+| SCC Name
+| `restricted` (Legacy)
+| `restricted-v2`
+| `restricted-v3`
+
+| Introduced / Default In
+| Default in OpenShift v4.10 and earlier
+| Introduced and default in OpenShift v4.11 - v4.19
+| Introduced and default in OpenShift v4.20+
+
+| Default Access (`system:authenticated`)
+| Granted by default on <= v4.10 (and upgraded clusters); removed by default on fresh v4.11+ installs
+| Granted by default on v4.11+; remains available alongside `restricted-v3` in v4.20+
+| Available by default for authenticated users on fresh v4.20+ installs (see link:https://redhat.atlassian.net/browse/OSDOCS-18251[OSDOCS-18251])
+
+| Linux Capabilities Dropped (`capabilities.drop`)
+| Drops only `KILL`, `MKNOD`, `SETUID`, and `SETGID`
+| Drops `ALL` capabilities
+| Drops `ALL` capabilities
+
+| Allowed Added Capabilities (`capabilities.add`)
+| None
+| Only `NET_BIND_SERVICE`
+| Only `NET_BIND_SERVICE`
+
+| Privilege Escalation (`allowPrivilegeEscalation`)
+| Allowed (`true` or `false` permitted)
+| Forbidden (must be `false` or unset; defaulted to `false`)
+| Forbidden (must be `false` or unset; defaulted to `false`)
+
+| Seccomp Profile (`seccompProfile`)
+| Unset (null) by default; explicitly setting `RuntimeDefault` fails validation on <= v4.10
+| Defaults to `RuntimeDefault` (must be `RuntimeDefault` or unset)
+| Defaults to `RuntimeDefault` (must be `RuntimeDefault` or unset)
+
+| Linux User Namespace (`userNamespaceLevel`)
+| Defaults to `AllowHostLevel` (`hostUsers: true`); allows pods to share the host's user namespace
+| Defaults to `AllowHostLevel` (`hostUsers: true`); allows pods to share the host's user namespace
+| Defaults to `RequirePodLevel` (`hostUsers: false`); forces pods to be confined within a Linux user namespace
+
+| UID / GID / SELinux Context Strategy
+| runAsUser: `MustRunAsRange`, fsGroup/seLinuxContext: `MustRunAs`, supplementalGroups: `RunAsAny`
+| runAsUser: `MustRunAsRange`, fsGroup/seLinuxContext: `MustRunAs`, supplementalGroups: `RunAsAny`
+| runAsUser: `MustRunAsRange`, fsGroup/seLinuxContext: `MustRunAs`, supplementalGroups: `MustRunAs`
+|===
+
+[NOTE]
+====
+OpenShift `restricted-v3` is the most restrictive default SCC introduced in v4.20, designed to enforce pod-level user namespaces. It is not assigned by default; a workload must explicitly request it by setting the `openshift.io/required-scc: restricted-v3` annotation and configuring the pod to run in a Linux user namespace (`hostUsers: false`). Example:
+
+[source,yaml]
+----
+apiVersion: v1
+kind: Pod
+metadata:
+  name: restricted-v3-example
+  annotations:
+    openshift.io/required-scc: restricted-v3      # <--- required for restricted-v3 scc
+spec:
+  hostUsers: false
+  securityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: registry.access.redhat.com/ubi10/ubi-minimal:10.3
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop:
+            - ALL
+----
+====
+
+== Container securityContext.allowPrivilegeEscalation
+
+The `allowPrivilegeEscalation` setting in a container's `securityContext` controls whether a process can gain more privileges than its parent process. This boolean directly controls the Linux kernel's `no_new_privs` flag on the container processes:
+
+* `allowPrivilegeEscalation: true` -> `no_new_privs` off
+* `allowPrivilegeEscalation: false` -> `no_new_privs` on
+
+The value is always true when the container runs as privileged or has the `CAP_SYS_ADMIN` capability.
+
+Red Hat Advanced Cluster Security for Kubernetes (RHACS) provides built-in policies to detect and alert on containers with `allowPrivilegeEscalation` set to `true` or undefined, a setting that allows container processes to gain more privileges than their parent process.
+
+== RHACS and securityContext.allowPrivilegeEscalation
+=== Evaluation Logic
+
+The RHACS policy engine checks for `allowPrivilegeEscalation` as follows:
+
+* **Explicitly set to `false`**: The container is compliant and will not trigger a privilege escalation violation.
+* **Explicitly set to `true`**: RHACS flags the container for a privilege escalation violation because the setting allows a process to gain more privileges than its parent process.
+* **Setting is not defined**: When `allowPrivilegeEscalation` is **not defined** in a container's security context, RHACS **assumes the value is `true`**.
+
+=== RHACS Version Differences
+
+The evaluation of the `allowPrivilegeEscalation` check changed significantly starting in **RHACS v4.9**:
+
+* **RHACS versions prior to v4.9**: If a container manifest omitted the `allowPrivilegeEscalation` setting in its `securityContext`, RHACS did not assume it was set to `true` by default. As a result, policies checking for privilege escalation only triggered if the setting was explicitly present and set to `true`.
+* **RHACS v4.9 and later**: RHACS updated its evaluation logic so that when `allowPrivilegeEscalation` is **not defined** in a container's `securityContext`, RHACS assumes the value is `true`. This is in line with how Kubernetes treats the `allowPrivilegeEscalation` setting.
+
+=== Practical Impact on Workloads and Policies
+
+Kubernetes container specifications leave `allowPrivilegeEscalation` unset by default unless explicitly configured; upgrading to RHACS v4.9+ causes policies using the "Allow Privilege Escalation" criteria to begin creating violations on deployments where the setting was simply omitted.
+
+To align with security best practices and prevent policy violations in RHACS v4.9+, container specifications must explicitly set `allowPrivilegeEscalation: false`.
+
+Configure the following `securityContext` settings for a hardened pod:
+
+[source,yaml]
+----
+securityContext:
+  allowPrivilegeEscalation: false
+  runAsNonRoot: true
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+----
+
+=== Runtime Detection of Privilege Escalation
+
+In RHACS, the `allowPrivilegeEscalation` setting is checked during the deploy phase, triggering a violation at admission if the policy is enforced.
+
+To detect potential privilege escalation and related security threats at runtime, RHACS employs its Collector component, which uses eBPF to monitor process execution, network activity, and file system access inside running containers. The relevant runtime and deploy-time criteria include:
+
+[cols="1,2", options="header"]
+|===
+| Detection
+| What it catches
+
+| Process with UID = 0
+| Detects a process executing as `root` (UID 0) at runtime.
+
+| SetUID Processes
+| Detects executions of `setuid` binaries (e.g., `su`, `sudo`, `chfn`, `pkexec`) at runtime.
+
+| Unexpected Process Executed
+| Detects any process execution not listed in the deployment's locked process baseline.
+
+| Privileged Container {asterisk}
+| Detects a pod configured in privileged mode.
+
+| Add Capabilities {asterisk}
+| Detects when dangerous capabilities (e.g., `SYS_ADMIN`, `SETUID`, `SETGID`, `SYS_PTRACE`, `NET_ADMIN`, `DAC_OVERRIDE`) are declared in the deployment spec.
+
+| Audit Logs of RBAC Operations &#8224;
+| Detects modifications to sensitive RBAC and security objects, including `ClusterRoles`, `ClusterRoleBindings`, `SecurityContextConstraints`, and `NetworkPolicies`.
+
+| Kubernetes Actions &#8224;
+| Monitors user interaction with the Kubernetes API, specifically Pod Exec, Pod Attach, and Port Forward.
+
+| File Activity Monitoring &#8224;
+| Tracks real-time file creations, modifications, deletions, and renames on critical host nodes or container paths.
+
+| Unauthorized Network Flow &#8224;
+| Detects network traffic not previously observed and added to the baseline.
+|===
+
+[NOTE]
+====
+{asterisk} These are deploy-time detections, not runtime detections.
+
+&#8224; These are related general runtime security monitoring criteria that do not fall under the privilege escalation category.
+====
+
+== Testing allowPrivilegeEscalation Setting
+
+Use the link:./Dockerfile[Dockerfile] to build a container image with the link:./setuid-demo.go[setuid-demo Go binary]. The `setuid` bit on the `setuid-demo` file is set to demonstrate the `allowPrivilegeEscalation` setting.
+
+A few details:
+
+* Regarding the link:./Dockerfile[Dockerfile]:
+  ** The multi-stage build optimization technique enables the final container image to contain only the essential artifacts needed to run the application, significantly reducing image size and improving security by excluding compilers, build tools, and source code.
+* Regarding the `setuid-demo` Go binary:
+  ** The owner of the binary file is `root`.
+  ** The `setuid` bit on the binary file is set.
+  ** When the binary file is executed in a container with `allowPrivilegeEscalation: true`, the binary runs with an effective UID of 0 (`root`) even though the container starts as UID 8888 (or an arbitrary UID under a restricted SCC).
+  ** When the binary file is executed in a container with `allowPrivilegeEscalation: false`, it runs as a non-root user (UID 8888 or an arbitrary UID) because the security policy prevents any process from gaining elevated privileges, even if the binary has the `setuid` bit.
+
+Execute the following commands to build and push the container image to an image registry:
+
+[source,bash]
+----
+podman build -t quay.io/bkhoo/privilege-escalation-demo:1.1 .
+
+podman push quay.io/bkhoo/privilege-escalation-demo:1.1
+----
+
+Apply the link:./deployment.yaml[deployment.yaml file] to test the `allowPrivilegeEscalation` setting with the following command:
+
+[source,bash]
+----
+oc apply -f deployment.yaml
+----
+
+A few details about the link:./deployment.yaml[deployment.yaml file]:
+
+* The `privilege-escalation` SCC is based on the `restricted-v2` SCC with the following differences:
+  ** `allowPrivilegeEscalation: false`
+  ** `readOnlyRootFilesystem: false`
+* The deployment creates a pod with 2 containers running the same `privilege-escalation-demo:1.1` image: one container with `allowPrivilegeEscalation: true`, and the other container with `allowPrivilegeEscalation: false`.
+
+== References
+
+* https://medium.com/@mughal.asim/exploring-privilege-escalation-in-kubernetes-with-a-setuid-demo-c7530129d981
+* https://hacktricks.wiki/linux-hardening/linux-basics/linux-privilege-escalation/index.html
+* https://github.com/marshallford/default-allow-privilege-escalation/tree/master

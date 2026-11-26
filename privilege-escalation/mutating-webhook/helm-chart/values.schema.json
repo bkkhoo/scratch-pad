@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "namespace": {
+      "type": "string"
+    },
+    "webhookPort": {
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 65535
+    },
+    "tlsCertFile": {
+      "type": "string"
+    },
+    "tlsKeyFile": {
+      "type": "string"
+    },
+    "logLevel": {
+      "type": "string",
+      "enum": ["INFO", "DEBUG"]
+    },
+    "bypassAnnotation": {
+      "type": "string"
+    },
+    "namespaceInclusionRegex": {
+      "type": "string"
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "limits": {
+          "type": "object",
+          "properties": {
+            "cpu": {
+              "type": "string",
+              "pattern": "^([+-]?[0-9.]+)([em]*[-+]?[0-9]*)$"
+            },
+            "memory": {
+              "type": "string",
+              "pattern": "^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$"
+            }
+          }
+        },
+        "requests": {
+          "type": "object",
+          "properties": {
+            "cpu": {
+              "type": "string",
+              "pattern": "^([+-]?[0-9.]+)([em]*[-+]?[0-9]*)$"
+            },
+            "memory": {
+              "type": "string",
+              "pattern": "^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$"
+            }
+          }
+        }
+      }
+    },
+    "webhookImage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
