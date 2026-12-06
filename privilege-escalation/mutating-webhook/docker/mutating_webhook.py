@@ -198,7 +198,9 @@ class TLSReloader:
         """Validate cert and key files exist."""
         missing = [p for p in (self.cert_file, self.key_file) if not os.path.isfile(p)]
         if missing:
-            raise FileNotFoundError(f"Required TLS file(s) not found: {', '.join(sanitize_log_str(p) for p in missing)}")
+            raise FileNotFoundError(
+                f"Required TLS file(s) not found: {', '.join(sanitize_log_str(p) for p in missing)}"
+            )
 
     def _get_file_identities(self) -> tuple[tuple[int, int], tuple[int, int]]:
         """Get (inode, mtime_ns) for cert and key to detect rotations."""
@@ -588,7 +590,7 @@ def run_server() -> int:
         access_log_class=CustomAccessLogger,
         shutdown_timeout=10.0,   # parameter is a float type
         handle_signals=True,
-        print=None               # suppresses aiohttp's default startup banner
+        print=None               # suppress aiohttp default startup message
     )
     return 0
 

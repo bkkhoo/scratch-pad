@@ -22,15 +22,15 @@ COPY --chown=8001:0  \
      ./
 
 RUN microdnf --assumeyes --setopt=tsflags=nodocs --setopt=install_weak_deps=0 install python3.12 python3.12-pip && \
-    ln -sf /usr/bin/python3.12 /usr/bin/python3 && \
+    ln --symbolic --force /usr/bin/python3.12 /usr/bin/python3 && \
     python3 -m pip install --no-cache-dir --only-binary :all: --requirement requirements.txt && \
     python3 -m compileall -b -q mutating_webhook.py && \
-    rm -f mutating_webhook.py requirements.txt &&\
+    rm --force mutating_webhook.py requirements.txt &&\
     microdnf remove --assumeyes python3.12-pip &&\
     microdnf clean all && \
-    rm -rf /var/cache/dnf /root/.cache && \
-    chown -R 8001:0 $HOME && \
-    chmod -R g=u $HOME
+    rm --recursive --force /var/cache/dnf /root/.cache && \
+    chown --recursive 8001:0 $HOME && \
+    chmod --recursive g=u $HOME
 
 USER 8001
 EXPOSE 8443/tcp
