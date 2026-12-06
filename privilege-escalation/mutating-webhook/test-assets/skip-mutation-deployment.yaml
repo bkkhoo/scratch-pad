@@ -1,0 +1,49 @@
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: skip-mutation
+  namespace: bkhoo-123456
+  annotations:
+    bypass-control/allow-privilege-escalation: "true"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: skip-mutation
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      name: skip-mutation
+      labels:
+        app: skip-mutation
+      # annotations:
+      #   bypass-control/allow-privilege-escalation: "true"
+    spec:
+      restartPolicy: Always
+      serviceAccountName: test-mutation
+      automountServiceAccountToken: false
+      dnsPolicy: ClusterFirst
+      containers:
+        - name: container-security-context-absent
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          imagePullPolicy: Always
+        - name: container-allow-privilege-escalation-true
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          resources: {}
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop:
+                - ALL

@@ -1,0 +1,114 @@
+{
+  "kind": "AdmissionReview",
+  "apiVersion": "admission.k8s.io/v1",
+  "request": {
+    "uid": "0d6b6d8d-8183-4e82-854c-39f45697ea95",
+    "kind": {
+      "group": "batch",
+      "version": "v1",
+      "kind": "Job"
+    },
+    "resource": {
+      "group": "batch",
+      "version": "v1",
+      "resource": "jobs"
+    },
+    "requestKind": {
+      "group": "batch",
+      "version": "v1",
+      "kind": "Job"
+    },
+    "requestResource": {
+      "group": "batch",
+      "version": "v1",
+      "resource": "jobs"
+    },
+    "name": "job-with-owner",
+    "namespace": "bkhoo-123456",
+    "operation": "CREATE",
+    "userInfo": {
+      "username": "system:serviceaccount:kube-system:cronjob-controller",
+      "uid": "08e0afdc-61b8-44a2-98e3-8d6672effad4",
+      "groups": [
+        "system:serviceaccounts",
+        "system:serviceaccounts:kube-system",
+        "system:authenticated"
+      ],
+      "extra": {
+        "authentication.kubernetes.io/credential-id": [
+          "JTI=1d8b872b-9234-453c-b3a2-8aa70ae17477"
+        ]
+      }
+    },
+    "object": {
+      "kind": "Job",
+      "apiVersion": "batch/v1",
+      "metadata": {
+        "name": "job-with-owner",
+        "namespace": "bkhoo-123456",
+        "creationTimestamp": null,
+        "annotations": {
+          "batch.kubernetes.io/cronjob-scheduled-timestamp": "2026-12-03T00:02:00Z"
+        },
+        "ownerReferences": [
+          {
+            "apiVersion": "batch/v1",
+            "kind": "CronJob",
+            "name": "hello",
+            "uid": "a7407e10-f837-489a-982a-739cc1c71e92",
+            "controller": true,
+            "blockOwnerDeletion": true
+          }
+        ]
+      },
+      "spec": {
+        "parallelism": 1,
+        "completions": 1,
+        "backoffLimit": 6,
+        "manualSelector": false,
+        "template": {
+          "metadata": {
+            "creationTimestamp": null
+          },
+          "spec": {
+            "containers": [
+              {
+                "name": "hello",
+                "image": "quay.io/bkhoo/privilege-escalation-demo:1.1",
+                "command": [
+                  "/bin/sh",
+                  "-c",
+                  "date; echo Hello from the Kubernetes cluster"
+                ],
+                "resources": {},
+                "terminationMessagePath": "/dev/termination-log",
+                "terminationMessagePolicy": "File",
+                "imagePullPolicy": "Always",
+                "securityContext": {
+                  "allowPrivilegeEscalation": false
+                }
+              }
+            ],
+            "restartPolicy": "OnFailure",
+            "terminationGracePeriodSeconds": 30,
+            "dnsPolicy": "ClusterFirst",
+            "serviceAccountName": "test-mutation",
+            "serviceAccount": "test-mutation",
+            "securityContext": {},
+            "schedulerName": "default-scheduler"
+          }
+        },
+        "completionMode": "NonIndexed",
+        "suspend": false,
+        "podReplacementPolicy": "TerminatingOrFailed"
+      },
+      "status": {}
+    },
+    "oldObject": null,
+    "dryRun": false,
+    "options": {
+      "kind": "CreateOptions",
+      "apiVersion": "meta.k8s.io/v1"
+    }
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "kind": "AdmissionReview",
+  "apiVersion": "admission.k8s.io/v1",
+  "request": {
+    "uid": "8176af52-7890-42ab-8ba8-487f0f74a0f0",
+    "kind": {
+      "group": "batch",
+      "version": "v1",
+      "kind": "CronJob"
+    },
+    "resource": {
+      "group": "batch",
+      "version": "v1",
+      "resource": "cronjobs"
+    },
+    "requestKind": {
+      "group": "batch",
+      "version": "v1",
+      "kind": "CronJob"
+    },
+    "requestResource": {
+      "group": "batch",
+      "version": "v1",
+      "resource": "cronjobs"
+    },
+    "name": "skip-cronjob-mutation",
+    "namespace": "bkhoo-123456",
+    "operation": "CREATE",
+    "userInfo": {
+      "username": "admin",
+      "uid": "dae4e360-d7d9-40f6-8267-adb1217fe30f",
+      "groups": [
+        "system:authenticated:oauth",
+        "system:authenticated"
+      ],
+      "extra": {
+        "scopes.authorization.openshift.io": [
+          "user:full"
+        ]
+      }
+    },
+    "object": {
+      "kind": "CronJob",
+      "apiVersion": "batch/v1",
+      "metadata": {
+        "name": "skip-cronjob-mutation",
+        "namespace": "bkhoo-123456",
+        "creationTimestamp": null,
+        "annotations": {
+          "bypass-control/allow-privilege-escalation": "true"
+        }
+      },
+      "spec": {
+        "schedule": "*/5 * * * *",
+        "concurrencyPolicy": "Allow",
+        "suspend": false,
+        "jobTemplate": {
+          "metadata": {
+            "creationTimestamp": null
+          },
+          "spec": {
+            "template": {
+              "metadata": {
+                "creationTimestamp": null,
+                "annotations": {
+                  "bypass-control/allow-privilege-escalation": "true"
+                }
+              },
+              "spec": {
+                "containers": [
+                  {
+                    "name": "hello",
+                    "image": "quay.io/bkhoo/privilege-escalation-demo:1.1",
+                    "command": [
+                      "/bin/sh",
+                      "-c",
+                      "date; echo Hello from the Kubernetes cluster"
+                    ],
+                    "resources": {},
+                    "terminationMessagePath": "/dev/termination-log",
+                    "terminationMessagePolicy": "File",
+                    "imagePullPolicy": "Always"
+                  }
+                ],
+                "restartPolicy": "OnFailure",
+                "terminationGracePeriodSeconds": 30,
+                "dnsPolicy": "ClusterFirst",
+                "serviceAccountName": "test-mutation",
+                "serviceAccount": "test-mutation",
+                "securityContext": {},
+                "schedulerName": "default-scheduler"
+              }
+            }
+          }
+        },
+        "successfulJobsHistoryLimit": 3,
+        "failedJobsHistoryLimit": 1
+      },
+      "status": {}
+    },
+    "oldObject": null,
+    "dryRun": false,
+    "options": {
+      "kind": "CreateOptions",
+      "apiVersion": "meta.k8s.io/v1"
+    }
+  }
+}

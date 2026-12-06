@@ -21,11 +21,28 @@ The Python script link:./docker/mutating-webhook.py[mutating-webhook.py] sets `s
 * `Job`
 * `CronJob`
 
-The script also supports the `bypass-control/allow-privilege-escalation: "true"` annotation, which allows a workload resource to bypass the mutation.
+Mutation logic of the Python script link:./docker/mutating-webhook.py[mutating-webhook.py]:
+
+* If the resources or the resources' pod template has the `bypass-control/allow-privilege-escalation`:
+  ** Skip mutation if the annotation is set to `"true"`.
+  ** If the annotation is **not defined** or is **not** `"true"`, mutate the `securityContext.allowPrivilegeEscalation` setting to `false`.
+* Only mutates on `CREATE` and `UPDATE` operations.
+* Mutates all `containers` and `initContainers`
+  ** Skip `ephemeralContainers`, as they only exist on a Pod.
+  ** Skip mutation of the container if it has `securityContext.privileged=true`
+     *** `privileged=true` is incompatible with `allowPrivilegeEscalation=false`
+  ** Skip mutation of the container if the `CAP_SYS_ADMIN` capability is added
+     *** `CAP_SYS_ADMIN` is incompatible with `allowPrivilegeEscalation=false`
+  ** If the `securityContext` is not defined, set `securityContext.allowPrivilegeEscalation` to `false`.
+  ** If the `securityContext.allowPrivilegeEscalation` setting is already defined, set it to `false`.
+* Skip `Pods``; OpenShift SCC will mutate Pods.
+* Skip `ReplicaSets`; almost all `ReplicaSets` are owned by `Deployments`.
+* Skip `ReplicationControllers`; almost all `ReplicationControllers` are owned by DeploymentConfigs`.
+* Skip `Jobs` if they are owned by `CronJobs`.
 
 [IMPORTANT]
 ====
-Mutating admission webhook frequently cause ArgoCD applications to report false OutOfSync status because they modify resources after ArgoCD applies them but before it compares the live state to the Git manifest.
+A mutating admission webhook frequently causes ArgoCD applications to report a false `OutOfSync` status because it modifies resources after ArgoCD applies them but before comparison with the Git manifest.
 
 Use strategies such as `ServerSideDiff` or `ignoreDifferences` to resolve the issue.
 ====
@@ -43,14 +60,17 @@ Use strategies such as `ServerSideDiff` or `ignoreDifferences` to resolve the is
 === Available Endpoints
 
 * `GET /healthz`: The lightweight endpoint for `livenessProbe` and `readinessProbe`.
-* `POST /mutate`: The mutation endpoint; configure the `MutatingWebhookConfiguration` `clientConfig.service.path` to point to `/mutate`.
-
-=== Mutation Behavior
-
-Checks the `bypass-control/allow-privilege-escalation` annotation of the workload or the workload's pod template:
-
-* If the annotation is set to `"true"` -> bypass the mutation.
-* If the annotation is **not defined** or is **not** `"true"` -> mutate the `securityContext.allowPrivilegeEscalation` setting of **all** `containers` and `initContainers` to `false`.
+* `POST /mutate`: The mutation endpoint; configure the `clientConfig` setting of `MutatingWebhookConfiguration` as follows:
++
+[source,yaml]
+----
+clientConfig:
+  service:
+    name: mutating-webhook
+    namespace: allow-privilege-escalation-mutation
+    path: /mutate
+    port: 8443
+----
 
 == Build the Container Image
 
@@ -65,12 +85,39 @@ podman push quay.io/bkhoo/allow-privilege-escalation-mutating-webhook:1.1
 
 [source,bash]
 ----
-helm template helm-chart | oc apply --filename -
+helm template helm-chart/ | oc apply --filename -
 ----
 
-== Example AdmissionReview Request and Response
+The Mutating Admission Webhook Server is exposed by the `mutating-webhook` `Service`, which has the `service.beta.openshift.io/serving-cert-secret-name: mutating-webhook` annotation (see below). The annotation causes the OpenShift Service CA Operator to generate a signed TLS serving certificate and key pair, and store them in the `mutating-webhook` `Secret`. The `mutating-webhook` `Deployment` mounts the `Secret` as serving certificate.
 
-=== AdmissionReview Request
+[source,yaml]
+----
+apiVersion: v1
+kind: Service
+metadata:
+  name: mutating-webhook
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: mutating-webhook
+spec:
+----
+
+On the `MutatingWebhookConfiguration`, the `service.beta.openshift.io/inject-cabundle: "true"` annotation (see below) causes the OpenShift Service CA Operator to automatically inject the Service CA certificate bundle under the `webhook[].clientConfig.caBundle` field.
+
+[source,yaml]
+----
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: allow-privilege-escalation-mutating-webhook
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"   # inject service ca bundle
+----
+
+== Misc
+
+=== Example AdmissionReview Request and Response
+
+==== AdmissionReview Request
 
 [source,json]
 ----
@@ -201,7 +248,7 @@ helm template helm-chart | oc apply --filename -
 }
 ----
 
-=== AdmissionReview Response
+==== AdmissionReview Response
 
 [source,json]
 ----

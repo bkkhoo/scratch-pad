@@ -1,0 +1,123 @@
+{
+  "kind": "AdmissionReview",
+  "apiVersion": "admission.k8s.io/v1",
+  "request": {
+    "uid": "126e8be5-0cc0-4b99-9505-c49194139b88",
+    "kind": {
+      "group": "apps",
+      "version": "v1",
+      "kind": "Deployment"
+    },
+    "resource": {
+      "group": "apps",
+      "version": "v1",
+      "resource": "deployments"
+    },
+    "requestKind": {
+      "group": "apps",
+      "version": "v1",
+      "kind": "Deployment"
+    },
+    "requestResource": {
+      "group": "apps",
+      "version": "v1",
+      "resource": "deployments"
+    },
+    "name": "skip-mutation",
+    "namespace": "bkhoo-123456",
+    "operation": "CREATE",
+    "userInfo": {
+      "username": "admin",
+      "uid": "dae4e360-d7d9-40f6-8267-adb1217fe30f",
+      "groups": [
+        "system:authenticated:oauth",
+        "system:authenticated"
+      ],
+      "extra": {
+        "scopes.authorization.openshift.io": [
+          "user:full"
+        ]
+      }
+    },
+    "object": {
+      "kind": "Deployment",
+      "apiVersion": "apps/v1",
+      "metadata": {
+        "name": "skip-mutation",
+        "namespace": "bkhoo-123456",
+        "creationTimestamp": null,
+        "annotations": {
+          "bypass-control/allow-privilege-escalation": "true"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "skip-mutation"
+          }
+        },
+        "template": {
+          "metadata": {
+            "name": "skip-mutation",
+            "creationTimestamp": null,
+            "labels": {
+              "app": "skip-mutation"
+            },
+            "annotations": {
+              "bypass-control/allow-privilege-escalation": "true"
+            }
+          },
+          "spec": {
+            "containers": [
+              {
+                "name": "container-security-context-absent",
+                "image": "quay.io/bkhoo/privilege-escalation-demo:1.1",
+                "command": [
+                  "/bin/sh",
+                  "-c",
+                  "sleep infinity"
+                ],
+                "imagePullPolicy": "Always"
+              },
+              {
+                "name": "container-allow-privilege-escalation-true",
+                "image": "quay.io/bkhoo/privilege-escalation-demo:1.1",
+                "command": [
+                  "/bin/sh",
+                  "-c",
+                  "sleep infinity"
+                ],
+                "imagePullPolicy": "Always",
+                "securityContext": {
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  },
+                  "allowPrivilegeEscalation": true
+                }
+              }
+            ],
+            "restartPolicy": "Always",
+            "dnsPolicy": "ClusterFirst",
+            "serviceAccountName": "test-mutation",
+            "automountServiceAccountToken": false
+          }
+        },
+        "strategy": {
+          "type": "Recreate"
+        },
+        "revisionHistoryLimit": 10,
+        "progressDeadlineSeconds": 600
+      },
+      "status": {}
+    },
+    "oldObject": null,
+    "dryRun": false,
+    "options": {
+      "kind": "CreateOptions",
+      "apiVersion": "meta.k8s.io/v1"
+    }
+  }
+}

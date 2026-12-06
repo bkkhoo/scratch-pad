@@ -22,7 +22,7 @@ spec:
       containers:
         - name: mutating-webhook
           image: "{{ .Values.webhookImage.name }}:{{ .Values.webhookImage.tag }}"
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           env:
             - name: WEBHOOK_PORT
               value: "{{ .Values.webhookPort }}"

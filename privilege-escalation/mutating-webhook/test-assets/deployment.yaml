@@ -1,0 +1,139 @@
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: test-mutation
+  namespace: bkhoo-123456
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: test-mutation
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      name: test-mutation
+      labels:
+        app: test-mutation
+    spec:
+      restartPolicy: Always
+      serviceAccountName: test-mutation
+      automountServiceAccountToken: false
+      dnsPolicy: ClusterFirst
+      initContainers:
+        - name: init-container
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep 1
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: true
+      containers:
+        # index 0
+        - name: container-security-context-absent
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          imagePullPolicy: Always
+        # index 1
+        - name: container-security-context-null
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          imagePullPolicy: Always
+          securityContext: null
+        # index 2
+        - name: container-security-context-curly
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          imagePullPolicy: Always
+          securityContext: {}
+        # index 3
+        - name: container-allow-privilege-escalation-true
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop:
+                - ALL
+        # index 4
+        - name: container-allow-privilege-escalation-false
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+        # index 5
+        - name: container-privileged
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          imagePullPolicy: Always
+          securityContext:
+            privileged: true
+            allowPrivilegeEscalation: true
+        # index 6
+        - name: container-cap-sys-admin
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              add:
+                - SYS_ADMIN
+              drop:
+                - ALL
+        # index 7
+        - name: container-cap-net-admin
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              add:
+                - CAP_NET_ADMIN
+              drop:
+                - ALL
+        # index 8
+        - name: container-cap-all
+          image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+          command:
+            - /bin/sh
+            - '-c'
+            - sleep infinity
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              add:
+                - ALL

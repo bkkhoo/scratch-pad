@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: skip-mutation-cronjob
+  namespace: bkhoo-123456
+  # annotations:
+  #   bypass-control/allow-privilege-escalation: "true"
+spec:
+  schedule: "*/5 * * * *"
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          annotations:
+            bypass-control/allow-privilege-escalation: "true"
+        spec:
+          serviceAccountName: test-mutation
+          containers:
+            - name: test
+              image: 'quay.io/bkhoo/privilege-escalation-demo:1.1'
+              imagePullPolicy: Always
+              command:
+                - /bin/sh
+                - -c
+                - date; echo Hello from the Kubernetes cluster
+          restartPolicy: OnFailure
