@@ -74,11 +74,11 @@ The following table lists the configurable parameters/values of this Helm chart 
 | Regex for namespaces to include in the mutation.
 
 | resources.requests.cpu
-| 100m
+| 200m
 | The minimum memory resource the mutating admission webhook pod needs to run.
 
 | resources.requests.memory
-| 128Mi
+| 256Mi
 | The minimum memory resource the mutating admission webhook pod needs to run.
 
 | resources.limits.cpu

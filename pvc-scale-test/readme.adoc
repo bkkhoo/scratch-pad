@@ -1,0 +1,243 @@
+:icons: font
+ifdef::env-github[]
+:tip-caption: :bulb:
+:note-caption: :information_source:
+:important-caption: :heavy_exclamation_mark:
+:caution-caption: :fire:
+:warning-caption: :warning:
+endif::[]
+= PVC Performance and Latency Tests
+
+== Test Setup
+
+Two OpenShift clusters:
+* OpenShift cluster with ODF external mode:
+  ** OpenShift v4.20.49:
+    *** 3 masters (16 CPU cores, 64 GiB memory)
+    *** 3 workers (16 CPU cores, 32 GiB memory)
+  ** ODF v4.20.24
+  ** VMs on OpenShift Virtualization
+  ** External ODF with unspecified disk type
+* OpenShift cluster with ODF internal mode:
+  ** OpenShift v4.16.2
+    *** 3 masters (4 CPU cores, 24 GiB memory)
+    *** 3 workers (12 CPU cores, 32 GiB memory)
+  ** ODF v4.16.1
+  ** KVM VMs (likely deployed on OpenShift Virtualization)
+  ** Internal ODF with unspecified disk type
+* Kube-burner v2.9.0
+* Container image: registry.redhat.io/ubi10/ubi-minimal:10.3
+
+PVC scale tests using link:https://github.com/bkkhoo/kube-burner/blob/main/pvc-scale.adoc[kube-burner]. Run the following tests to create 1000 PVCs against the two OpenShift clusters above:
+
+* In 20 batches of 50 PVCs, using the following environment variables:
+
+  [source,bash]
+  ----
+  export KB_BATCH_MODE="true"
+  export KB_DELETE_RESOURCES="false"
+  export KB_IO_WRITE_PVC="false"
+  export KB_WORKLOAD_TYPE="StatefulSet"
+  export KB_NUM_NAMESPACES="20"
+  export KB_DEPLOYMENT_PER_NS="10"
+  export KB_PVC_PER_DEPLOYMENT="5"
+  ----
+
+* In 10 batches of 100 PVCs, using the following environment variables:
+
+  [source,bash]
+  ----
+  export KB_BATCH_MODE="true"
+  export KB_DELETE_RESOURCES="false"
+  export KB_IO_WRITE_PVC="false"
+  export KB_WORKLOAD_TYPE="StatefulSet"
+  export KB_NUM_NAMESPACES="10"
+  export KB_DEPLOYMENT_PER_NS="10"
+  export KB_PVC_PER_DEPLOYMENT="10"
+  ----
+
+* In 1 batch, using the following environment variables:
+
+  [source,bash]
+  ----
+  export KB_BATCH_MODE="false"
+  export KB_DELETE_RESOURCES="false"
+  export KB_IO_WRITE_PVC="false"
+  export KB_WORKLOAD_TYPE="StatefulSet"
+  export KB_NUM_NAMESPACES="100"
+  export KB_DEPLOYMENT_PER_NS="2"
+  export KB_PVC_PER_DEPLOYMENT="5"
+  ----
+
+== Test Results
+
+=== Kube-burner Test Runs
+
+[cols="2,3,1,1,1", options="header"]
+|===
+| Storage | Description | Provision Time | Tear-down Time | PV Reclamation Time
+
+.3+| External ODF
+| 1 batch of 1000 PVCs | 11m14s | 2m57s | 1h10m34s
+| 10 batches of 100 PVCs | 19m56s | 5m10s | 12m50s
+| 20 batches of 50 PVCs | 20m2s | 7m55s | 12m4s
+
+.3+| Internal ODF
+| 1 batch of 1000 PVCs | 9m19s | 1m30s | 7m30s
+| 10 batches of 100 PVCs | 10m40s | 2m33s | 8m13s
+| 20 batches of 50 PVCs | 14m23s | 4m36s | 7m33s
+|===
+
+[NOTE]
+====
+When a PVC backed by a CSI driver is deleted, the following sequence occurs:
+
+. PVC deletion is blocked while a Pod still references it.
+. PVC deleted → PV becomes `Released`.
+. OpenShift StorageClass `reclaimPolicy`:
+  * **Delete**: provisioner calls `DeleteVolume`:
+    * Storage backend deletes the volume → PV removed.
+    * `DeleteVolume` failure → PV stuck in `Terminating`.
+  * **Retain**: PV lingers, manual cleanup required.
+
+The `DeleteVolume` call may take a significant amount of time to complete.
+
+For these tests, the external storage system backing the OpenShift cluster with external ODF is shared by multiple users/clusters, and the storage backend may throttle the request rate per user/cluster. Consequently, when a large number of PVCs are concurrently deleted, some PVs linger for an extended period after their PVCs are removed.
+====
+
+=== PVC Latencies in Milliseconds: Min, Max, Avg, P50, and P95
+
+The quantile summary aggregates results across all PVCs by phase:
+
+[cols="2,4,1,1,1,1,1,1", options="header"]
+|===
+| Storage | Description | PVC State | Min | Max | Avg | P50 | P95
+
+.6+| External ODF
+.2+| 1 batch of 1000 PVCs
+| Pending | 39.0 | 619.0 | 211.0 | 220.0 | 359.0
+| Bound | 6,857.0 | 584,143.0 | 312,331.0 | 296,496.0 | 575,245.0
+
+.2+| 10 batches of 100 PVCs
+| Pending | 37.2 | 225.7 | 108.8 | 106.3 | 174.8
+| Bound | 15,246.7 | 60,020.9 | 48,394.2 | 49,992.5 | 58,784.1
+
+.2+| 20 batches of 50 PVCs
+| Pending | 36.6 | 202.2 | 108.0 | 105.6 | 165.0
+| Bound | 2,395.8 | 29,341.7 | 22,136.5 | 24,399.0 | 28,708.7
+
+.6+| Internal ODF
+.2+| 1 batch of 1000 PVCs
+| Pending | 0.0 | 314.0 | 43.0 | 20.0 | 161.0
+| Bound | 139.0 | 528,523.0 | 264,146.0 | 264,165.0 | 502,312.0
+
+.2+| 10 batches of 100 PVCs
+| Pending | 3.1 | 149.5 | 37.0 | 20.0 | 112.3
+| Bound | 1,377.8 | 54,042.3 | 27,534.6 | 27,335.3 | 51,381.7
+
+.2+| 20 batches of 50 PVCs
+| Pending | 7.0 | 51.1 | 22.7 | 21.1 | 40.7
+| Bound | 1,367.3 | 27,258.2 | 14,193.9 | 14,476.5 | 25,858.9
+|===
+
+Same data as the table above, represented as bar graphs:
+
+* PVC Latencies: Pending vs Bound (1 Batch of 1000 PVCs, External ODF)
+image:images/e1000q.png[]
+
+* PVC Latencies: Pending vs Bound (10 Batches of 100 PVCs, External ODF)
+image:images/e100q.png[]
+
+* PVC Latencies: Pending vs Bound (20 Batches of 50 PVCs, External ODF)
+image:images/e50q.png[]
+
+* PVC Latencies: Pending vs Bound (1 Batch of 1000 PVCs, Internal ODF)
+image:images/i1000q.png[]
+
+* PVC Latencies: Pending vs Bound (10 Batches of 100 PVCs, Internal ODF)
+image:images/i100q.png[]
+
+* PVC Latencies: Pending vs Bound (20 Batches of 50 PVCs, Internal ODF)
+image:images/i50q.png[]
+
+=== PVC Latency Measurements
+
+PVC lifecycle latencies in milliseconds: pendingLatency denotes the time from PVC creation until it reaches Pending phase; bindingLatency denotes the time from PVC creation until it reaches Bound phase:
+
+* pendingLatency and bindingLatency (1 Batch of 1000 PVCs, External ODF)
+image:images/e1000m.png[]
+
+* pendingLatency and bindingLatency (10 Batches of 100 PVCs, External ODF)
+image:images/e100m.png[]
+
+* pendingLatency and bindingLatency (20 Batches of 50 PVCs, External ODF)
+image:images/e50m.png[]
+
+* pendingLatency and bindingLatency (1 Batch of 1000 PVCs, Internal ODF)
+image:images/i1000m.png[]
+
+* pendingLatency and bindingLatency (10 Batches of 100 PVCs, Internal ODF)
+image:images/i100m.png[]
+
+* pendingLatency and bindingLatency (20 Batches of 50 PVCs, Internal ODF)
+image:images/i50m.png[]
+
+== External vs Internal ODF
+
+image::images/odf-architecture.png[]
+
+[cols="1,2,2", options="header"]
+|===
+| Factor | Internal | External
+
+| **Architecture**
+| Ceph runs as pods on OpenShift worker nodes; storage devices attached directly to nodes.
+| Separate Red Hat Ceph Storage cluster; OpenShift connects via network (RBD/CephFS).
+
+| **Resource Usage**
+| ODF pods **share** CPU/RAM with application workloads on the same nodes.
+| Storage runs on **dedicated hardware** - no contention.
+
+| **Scalability**
+| Scales with OpenShift nodes (more nodes = more storage)
+| Storage scales **independently** of OpenShift compute
+
+| **Ceph Tuning**
+| Limited - opinionated, pre-tested settings.
+| **Full tuning** (CRUSH, OSD settings, etc.).
+
+| **Read Affinity**
+| Enabled by default - reads go to the **nearest OSD**, reducing latency and cross-AZ traffic.
+| Not enabled by default in external mode.
+
+| **Network Latency**
+| Lowest. Intra-cluster communication stays on the local SDN/physical fabric with minimal hops.
+| Higher. Cross-cluster/external network hops add overhead for metadata operations and PVC binding.
+
+| **Resource Overhead on OpenShift**
+| Consumes worker node CPU, memory, and local disks for MONs, MGRs, OSDs, and MDS pods.
+| Minimal OpenShift compute overhead (only CSI, NooBaa, and operator pods run in OpenShift); storage resources are isolated externally.
+
+| **Multi-Cluster Sharing**
+| Typically dedicated to a single OpenShift cluster.
+| Built for sharing. One external Ceph cluster can serve multiple OpenShift clusters simultaneously.
+
+| **Lifecycle & Upgrades**
+| Unified upgrades via ODF Operator and OpenShift OLM; simpler single-pane-of-glass management.
+| Independent upgrades and maintenance windows for OpenShift and Ceph, offering more flexibility for large storage teams.
+|===
+
+For an enterprise OpenShift environment, the choice depends on these factors:
+
+* Choose internal ODF when:
+  ** A relatively self-contained OpenShift platform is desired.
+  ** Storage requirements are not extremely large.
+  ** Sufficient CPU, memory, and local SSD/NVMe capacity are available on the worker nodes.
+  ** Simpler storage lifecycle management is preferred.
+* Choose external ODF when:
+  ** A dedicated enterprise storage infrastructure already exists.
+  ** Multiple OpenShift clusters need to consume storage.
+  ** Independent compute and storage scaling is required.
+  ** Storage workloads need to be isolated from application workloads.
+  ** Storage infrastructure is managed by a separate team.
+* One important point: if performance is the primary deciding factor, do not select external ODF simply because it has dedicated storage hardware. Compare actual workload performance using latency, IOPS, throughput and CPU utilization measurements.
