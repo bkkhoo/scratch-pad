@@ -28,46 +28,52 @@ Two OpenShift clusters:
 * Kube-burner v2.9.0
 * Container image: registry.redhat.io/ubi10/ubi-minimal:10.3
 
-PVC scale tests using link:https://github.com/bkkhoo/kube-burner/blob/main/pvc-scale.adoc[kube-burner]. Run the following tests to create 1000 PVCs against the two OpenShift clusters above:
+The following tests use link:https://github.com/bkkhoo/kube-burner/blob/main/pvc-scale.adoc[kube-burner] to create 1000 PVCs on each of the two OpenShift clusters above:
 
-* In 20 batches of 50 PVCs, using the following environment variables:
+* In **20 batches of 50 PVCs**:
++
+[source,bash]
+----
+export KB_BATCH_MODE="true"
+export KB_DELETE_RESOURCES="false"
+export KB_IO_WRITE_PVC="false"
+export KB_WORKLOAD_TYPE="StatefulSet"
+export KB_NUM_NAMESPACES="20"
+export KB_DEPLOYMENT_PER_NS="10"
+export KB_PVC_PER_DEPLOYMENT="5"
 
-  [source,bash]
-  ----
-  export KB_BATCH_MODE="true"
-  export KB_DELETE_RESOURCES="false"
-  export KB_IO_WRITE_PVC="false"
-  export KB_WORKLOAD_TYPE="StatefulSet"
-  export KB_NUM_NAMESPACES="20"
-  export KB_DEPLOYMENT_PER_NS="10"
-  export KB_PVC_PER_DEPLOYMENT="5"
-  ----
+time kube-burner init --skip-log-file --config pvc-scale-config.yaml
+----
 
-* In 10 batches of 100 PVCs, using the following environment variables:
+* In **10 batches of 100 PVCs**:
++
+[source,bash]
+----
+export KB_BATCH_MODE="true"
+export KB_DELETE_RESOURCES="false"
+export KB_IO_WRITE_PVC="false"
+export KB_WORKLOAD_TYPE="StatefulSet"
+export KB_NUM_NAMESPACES="10"
+export KB_DEPLOYMENT_PER_NS="10"
+export KB_PVC_PER_DEPLOYMENT="10"
 
-  [source,bash]
-  ----
-  export KB_BATCH_MODE="true"
-  export KB_DELETE_RESOURCES="false"
-  export KB_IO_WRITE_PVC="false"
-  export KB_WORKLOAD_TYPE="StatefulSet"
-  export KB_NUM_NAMESPACES="10"
-  export KB_DEPLOYMENT_PER_NS="10"
-  export KB_PVC_PER_DEPLOYMENT="10"
-  ----
+time kube-burner init --skip-log-file --config pvc-scale-config.yaml
+----
 
-* In 1 batch, using the following environment variables:
+* In **1 batch**:
++
+[source,bash]
+----
+export KB_BATCH_MODE="false"
+export KB_DELETE_RESOURCES="false"
+export KB_IO_WRITE_PVC="false"
+export KB_WORKLOAD_TYPE="StatefulSet"
+export KB_NUM_NAMESPACES="100"
+export KB_DEPLOYMENT_PER_NS="2"
+export KB_PVC_PER_DEPLOYMENT="5"
 
-  [source,bash]
-  ----
-  export KB_BATCH_MODE="false"
-  export KB_DELETE_RESOURCES="false"
-  export KB_IO_WRITE_PVC="false"
-  export KB_WORKLOAD_TYPE="StatefulSet"
-  export KB_NUM_NAMESPACES="100"
-  export KB_DEPLOYMENT_PER_NS="2"
-  export KB_PVC_PER_DEPLOYMENT="5"
-  ----
+time kube-burner init --skip-log-file --config pvc-scale-config.yaml
+----
 
 == Test Results
 
@@ -107,35 +113,41 @@ For these tests, the external storage system backing the OpenShift cluster with 
 
 === PVC Latencies in Milliseconds: Min, Max, Avg, P50, and P95
 
-The quantile summary aggregates results across all PVCs by phase:
+During the test run, kube-burner captures latency measurements for each PVC phase change (Pending → Bound → Lost/Resize). When the test run completes, kube-burner collects all latencies per phase and calculates min, max, avg, P50, P95, and P99.
+
+[NOTE]
+====
+* P99 is omitted from the table and graphs below.
+* No PVCs entered the Lost or Resize state during these tests.
+====
 
 [cols="2,4,1,1,1,1,1,1", options="header"]
 |===
 | Storage | Description | PVC State | Min | Max | Avg | P50 | P95
 
 .6+| External ODF
-.2+| 1 batch of 1000 PVCs
+.2+| 1 Batch of 1000 PVCs
 | Pending | 39.0 | 619.0 | 211.0 | 220.0 | 359.0
 | Bound | 6,857.0 | 584,143.0 | 312,331.0 | 296,496.0 | 575,245.0
 
-.2+| 10 batches of 100 PVCs
+.2+| 10 Batches of 100 PVCs
 | Pending | 37.2 | 225.7 | 108.8 | 106.3 | 174.8
 | Bound | 15,246.7 | 60,020.9 | 48,394.2 | 49,992.5 | 58,784.1
 
-.2+| 20 batches of 50 PVCs
+.2+| 20 Batches of 50 PVCs
 | Pending | 36.6 | 202.2 | 108.0 | 105.6 | 165.0
 | Bound | 2,395.8 | 29,341.7 | 22,136.5 | 24,399.0 | 28,708.7
 
 .6+| Internal ODF
-.2+| 1 batch of 1000 PVCs
+.2+| 1 Batch of 1000 PVCs
 | Pending | 0.0 | 314.0 | 43.0 | 20.0 | 161.0
 | Bound | 139.0 | 528,523.0 | 264,146.0 | 264,165.0 | 502,312.0
 
-.2+| 10 batches of 100 PVCs
+.2+| 10 Batches of 100 PVCs
 | Pending | 3.1 | 149.5 | 37.0 | 20.0 | 112.3
 | Bound | 1,377.8 | 54,042.3 | 27,534.6 | 27,335.3 | 51,381.7
 
-.2+| 20 batches of 50 PVCs
+.2+| 20 Batches of 50 PVCs
 | Pending | 7.0 | 51.1 | 22.7 | 21.1 | 40.7
 | Bound | 1,367.3 | 27,258.2 | 14,193.9 | 14,476.5 | 25,858.9
 |===
